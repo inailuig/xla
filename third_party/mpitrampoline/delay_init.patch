@@ -1,0 +1,22 @@
+diff --git a/gen/gen_defn.py b/gen/gen_defn.py
+index bf31f35..189de92 100755
+--- a/gen/gen_defn.py
++++ b/gen/gen_defn.py
+@@ -27,6 +27,7 @@ with open("src/mpi_defn_constants_c.h", "w") as file:
+ with open(sys.argv[2], "w") as file:
+     file.write("// Define C MPI functions\n")
+     file.write("\n")
++    file.write("void mpitrampoline_init();")
+     for (tp, nm, args, flags) in functions:
+         subs = {'mpi_tp': tp,
+                 'abi_tp': re.sub(r"MPI(X?)_", r"MPI\1ABI_", tp),
+@@ -62,6 +63,9 @@ with open("src/mpi_defn_functions_c.h", "w") as file:
+                     tmpl.append("  $mpi_atp{0} $anm{0},".format(i))
+                 tmpl[-1] = re.sub(r",?$", "", tmpl[-1])  # remove trailing comma of last argument
+                 tmpl.append(") {")
++
++                if nm in ["MPI_Finalized", "MPI_Init", "MPI_Init_thread", "MPI_Initialized"]:
++                    tmpl.append("  mpitrampoline_init();")
+                 rcast = "($mpi_tp)".format(i) if re.search(r"MPI(X?)_", tp) else ""
+                 tmpl.append("  return "+rcast+"(*$abi_nm)(")
+                 for (i, (atp, anm)) in enumerate(args):

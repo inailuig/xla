@@ -13,6 +13,6 @@ def repo():
         sha256 = MPITRAMPOLINE_SHA256,
         strip_prefix = "MPItrampoline-{commit}".format(commit = MPITRAMPOLINE_COMMIT),
         urls = tf_mirror_urls("https://github.com/eschnett/mpitrampoline/archive/{commit}.tar.gz".format(commit = MPITRAMPOLINE_COMMIT)),
-        patch_file = ["//third_party/mpitrampoline:gen.patch"],
+        patch_file = ["//third_party/mpitrampoline:gen.patch", "//third_party/mpitrampoline:delay_init.patch"],
         build_file = "//third_party/mpitrampoline:mpitrampoline.BUILD",
     )

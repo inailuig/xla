@@ -37,7 +37,7 @@ expand_template(
     name = "mpi_defaults",
     out = "src/mpi_defaults.h",
     substitutions = {
-        "@MPITRAMPOLINE_DEFAULT_DELAY_INIT@": "",
+        "@MPITRAMPOLINE_DEFAULT_DELAY_INIT@": "1",
         "@MPITRAMPOLINE_DEFAULT_DLOPEN_BINDING@": "",
         "@MPITRAMPOLINE_DEFAULT_DLOPEN_MODE@": "",
         "@MPITRAMPOLINE_DEFAULT_LIB@": "",
