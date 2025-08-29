@@ -457,6 +457,15 @@ tsl::AsyncValueRef<NcclCommunicator::Event> NcclCommunicator::AllGather(
   });
 }
 
+tsl::AsyncValueRef<NcclCommunicator::Event> NcclCommunicator::MPTest(
+    se::DeviceMemoryBase send_buffer, se::DeviceMemoryBase recv_buffer,
+    PrimitiveType dtype, size_t count, const Executor& executor) {
+  return Execute([send_buffer, recv_buffer, dtype, count, &executor, this]() {
+    return LaunchMPTest(send_buffer, recv_buffer, dtype, count, executor);
+  });
+}
+
+
 tsl::AsyncValueRef<NcclCommunicator::Event> NcclCommunicator::AllToAll(
     absl::InlinedVector<se::DeviceMemoryBase, 4> send_buffers,
     absl::InlinedVector<se::DeviceMemoryBase, 4> recv_buffers,
@@ -633,6 +642,95 @@ absl::Status NcclCommunicator::LaunchAllGather(se::DeviceMemoryBase send_buffer,
   }
   return absl::OkStatus();
 }
+
+
+
+
+absl::Status NcclCommunicator::LaunchMPTest(se::DeviceMemoryBase send_buffer,
+                                               se::DeviceMemoryBase recv_buffer,
+                                               PrimitiveType dtype,
+                                               size_t count,
+                                               const Executor& executor) {
+  if (canceling_.load()) {
+    return absl::FailedPreconditionError("NcclCommunicator aborted");
+  }
+  se::Stream* stream = ToStream(executor);
+
+  VLOG(3) << absl::StreamFormat(
+      "Launch NCCL MPTest operation on device #%d; send_buffer=%p; "
+      "recv_buffer=%p; dtype=%s; count=%d; comm=%p; stream=%p",
+      stream->parent()->device_ordinal(), send_buffer.opaque(),
+      recv_buffer.opaque(), primitive_util::LowercasePrimitiveTypeName(dtype),
+      count, comm_, stream);
+
+  TF_ASSIGN_OR_RETURN(ncclDataType_t nccl_dtype, ToNcclDataType(dtype, false));
+
+
+
+  cusolverStatus_t cusolverStat = CUSOLVER_STATUS_SUCCESS;
+
+  cusolverMpHandle_t cusolverMpHandle = NULL;
+  cusolverStat = cusolverMpCreate(&cusolverMpHandle, localRank, se::gpu::AsGpuStreamValue(stream));
+  assert(cusolverStat == CUSOLVER_STATUS_SUCCESS);
+
+
+  cusolverMpGrid_t grid = NULL;
+  const cusolverMpGridMapping_t gridLayout = CUSOLVERMP_GRID_MAPPING_COL_MAJOR;
+  cusolverStat = cusolverMpCreateDeviceGrid(cusolverMpHandle, &grid, comm_, numRowDevices, numColDevices, gridLayout);
+  assert(cusolverStat == CUSOLVER_STATUS_SUCCESS);
+
+
+  cusolverMpMatrixDescriptor_t descA = NULL;
+  cusolverMpMatrixDescriptor_t descB = NULL;
+  cusolverMpMatrixDescriptor_t descZ = NULL;
+  cusolverStat = cusolverMpCreateMatrixDesc(&descA, grid, CUDA_R_64F, m_global, n_global, mbA, nbA, rsrca, csrca, m_local_A);
+  assert(cusolverStat == CUSOLVER_STATUS_SUCCESS);
+  cusolverStat = cusolverMpCreateMatrixDesc(&descB, grid, CUDA_R_64F, m_global, n_global, mbB, nbB, rsrcb, csrcb, m_local_B);
+  assert(cusolverStat == CUSOLVER_STATUS_SUCCESS);
+  cusolverStat = cusolverMpCreateMatrixDesc(&descZ, grid, CUDA_R_64F, m_global, n_global, mbZ, nbZ, rsrcz, csrcz, m_local_Z);
+  assert(cusolverStat == CUSOLVER_STATUS_SUCCESS);
+
+
+  cusolverStat = cusolverMpSygvd(cusolverMpHandle,
+                                 CUSOLVER_EIG_TYPE_1,
+                                 CUSOLVER_EIG_MODE_VECTOR,
+                                 CUBLAS_FILL_MODE_LOWER,
+                                 m,
+                                 d_A,
+                                 ia,
+                                 ja,
+                                 descA,
+                                 d_B,
+                                 ib,
+                                 jb,
+                                 descB,
+                                 d_D,
+                                 d_Z,
+                                 iz,
+                                 jz,
+                                 descZ,
+                                 CUDA_R_64F,
+                                 d_sygvdWork,
+                                 sygvdWorkspaceInBytesOnDevice,
+                                 h_sygvdWork,
+                                 sygvdWorkspaceInBytesOnHost,
+                                 d_sygvdInfo);
+  //assert(cusolverStat == CUSOLVER_STATUS_SUCCESS);
+
+
+
+  TF_RETURN_IF_ERROR(XLA_NCCL_STATUS(ncclAllGather(
+      send_buffer.opaque(), recv_buffer.opaque(), ToNcclCount(dtype, count),
+      nccl_dtype, comm_, se::gpu::AsGpuStreamValue(stream))));
+  if (group_nesting_level_ == 0) {
+    TF_RETURN_IF_ERROR(PollUntilDone());
+  }
+  return absl::OkStatus();
+}
+
+
+
+
 
 absl::Status NcclCommunicator::LaunchAllToAll(
     absl::InlinedVector<se::DeviceMemoryBase, 4> send_buffers,

@@ -129,6 +129,12 @@ class NcclCommunicator : public GpuCommunicator {
                                  PrimitiveType dtype, size_t count, RankId peer,
                                  const Executor& executor) final;
 
+
+  tsl::AsyncValueRef<Event> MPTest(se::DeviceMemoryBase send_buffer,
+                                     se::DeviceMemoryBase recv_buffer,
+                                     PrimitiveType dtype, size_t count,
+                                     const Executor& executor) final;
+
   std::string ToString() const final;
 
   ncclComm_t comm() const { return comm_; }
@@ -166,6 +172,11 @@ class NcclCommunicator : public GpuCommunicator {
                                se::DeviceMemoryBase recv_buffer,
                                PrimitiveType dtype, size_t count,
                                const Executor& executor) final;
+
+  absl::Status LaunchMPTest(se::DeviceMemoryBase send_buffer,
+                              se::DeviceMemoryBase recv_buffer,
+                              PrimitiveType dtype, size_t count,
+                              const Executor& executor) final;
 
   absl::Status LaunchAllToAll(
       absl::InlinedVector<se::DeviceMemoryBase, 4> send_buffers,
