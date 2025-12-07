@@ -65,6 +65,9 @@ limitations under the License.
 #include "third_party/nccl/nccl.h"
 #endif  // TENSORFLOW_USE_ROCM
 
+#include "cusolverMp.h"
+
+
 namespace xla::gpu {
 namespace {
 
@@ -728,26 +731,48 @@ absl::Status NcclCommunicator::LaunchCollectivePermute(
 
   TF_ASSIGN_OR_RETURN(ncclDataType_t nccl_dtype, ToNcclDataType(dtype, false));
 
-  // Short-circuit if there is no source or target rank.
-  if (!source_rank && target_ranks.empty()) {
-    return absl::OkStatus();
-  }
+  // // Short-circuit if there is no source or target rank.
+  // if (!source_rank && target_ranks.empty()) {
+  //   return absl::OkStatus();
+  // }
 
-  TF_RETURN_IF_ERROR(GroupStart());
+  // TF_RETURN_IF_ERROR(GroupStart());
 
-  if (source_rank) {
-    XLA_NCCL_RETURN_IF_ERROR(ncclRecv(
-        recv_buffer.opaque(), ToNcclCount(dtype, count), nccl_dtype,
-        source_rank->value(), comm_, se::gpu::AsGpuStreamValue(stream)));
-  }
+  // if (source_rank) {
+  //   XLA_NCCL_RETURN_IF_ERROR(ncclRecv(
+  //       recv_buffer.opaque(), ToNcclCount(dtype, count), nccl_dtype,
+  //       source_rank->value(), comm_, se::gpu::AsGpuStreamValue(stream)));
+  // }
 
-  for (auto target_rank : target_ranks) {
-    XLA_NCCL_RETURN_IF_ERROR(ncclSend(
-        send_buffer.opaque(), ToNcclCount(dtype, count), nccl_dtype,
-        target_rank.value(), comm_, se::gpu::AsGpuStreamValue(stream)));
-  }
+  // for (auto target_rank : target_ranks) {
+  //   XLA_NCCL_RETURN_IF_ERROR(ncclSend(
+  //       send_buffer.opaque(), ToNcclCount(dtype, count), nccl_dtype,
+  //       target_rank.value(), comm_, se::gpu::AsGpuStreamValue(stream)));
+  // }
 
-  TF_RETURN_IF_ERROR(GroupEnd());
+  // TF_RETURN_IF_ERROR(GroupEnd());
+
+  cusolverStatus_t cusolverStat = CUSOLVER_STATUS_SUCCESS;
+
+  int localRank = source_rank->value();
+  int numRowDevices = 1;
+  int numColDevices = 1;
+
+  cusolverMpHandle_t cusolverMpHandle = NULL;
+  cusolverStat = cusolverMpCreate(&cusolverMpHandle, localRank, se::gpu::AsGpuStreamValue(stream));
+  assert(cusolverStat == CUSOLVER_STATUS_SUCCESS);
+
+
+  cusolverMpGrid_t grid = NULL;
+  const cusolverMpGridMapping_t gridLayout = CUSOLVERMP_GRID_MAPPING_COL_MAJOR;
+  cusolverStat = cusolverMpCreateDeviceGrid(cusolverMpHandle, &grid, comm_, numRowDevices, numColDevices, gridLayout);
+  assert(cusolverStat == CUSOLVER_STATUS_SUCCESS);
+
+  cusolverStat = cusolverMpDestroyGrid(grid);
+  assert(cusolverStat == CUSOLVER_STATUS_SUCCESS);
+
+  cusolverStat = cusolverMpDestroy(cusolverMpHandle);
+  assert(cusolverStat == CUSOLVER_STATUS_SUCCESS);
 
   return absl::OkStatus();
 }

@@ -408,6 +408,7 @@ cc_library(
         "@com_google_absl//absl/types:span",
         "@tsl//tsl/platform:casts",
         "@tsl//tsl/platform:numbers",
+        "@cusolvermp",
     ] + if_cuda_is_configured([
         "//xla/tsl/cuda:nccl",
     ]) + if_rocm_is_configured([
