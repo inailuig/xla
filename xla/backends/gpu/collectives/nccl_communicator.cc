@@ -731,27 +731,6 @@ absl::Status NcclCommunicator::LaunchCollectivePermute(
 
   TF_ASSIGN_OR_RETURN(ncclDataType_t nccl_dtype, ToNcclDataType(dtype, false));
 
-  // // Short-circuit if there is no source or target rank.
-  // if (!source_rank && target_ranks.empty()) {
-  //   return absl::OkStatus();
-  // }
-
-  // TF_RETURN_IF_ERROR(GroupStart());
-
-  // if (source_rank) {
-  //   XLA_NCCL_RETURN_IF_ERROR(ncclRecv(
-  //       recv_buffer.opaque(), ToNcclCount(dtype, count), nccl_dtype,
-  //       source_rank->value(), comm_, se::gpu::AsGpuStreamValue(stream)));
-  // }
-
-  // for (auto target_rank : target_ranks) {
-  //   XLA_NCCL_RETURN_IF_ERROR(ncclSend(
-  //       send_buffer.opaque(), ToNcclCount(dtype, count), nccl_dtype,
-  //       target_rank.value(), comm_, se::gpu::AsGpuStreamValue(stream)));
-  // }
-
-  // TF_RETURN_IF_ERROR(GroupEnd());
-
   cusolverStatus_t cusolverStat = CUSOLVER_STATUS_SUCCESS;
 
   int localRank = source_rank->value();
@@ -768,13 +747,13 @@ absl::Status NcclCommunicator::LaunchCollectivePermute(
   cudaStat = cudaStreamSynchronize(se::gpu::AsGpuStreamValue(stream));
   assert(cudaStat == cudaSuccess);
 
+  // cudaStream_t mystream = se::gpu::AsGpuStreamValue(stream);
   cudaStream_t mystream;
   cusolverStat = cusolverMpGetStream(cusolverMpHandle, &mystream);
   assert(cusolverStat == CUSOLVER_STATUS_SUCCESS);
 
   cusolverMpGrid_t grid = NULL;
-  // TODO switch back to col major
-  const cusolverMpGridMapping_t gridLayout = CUSOLVERMP_GRID_MAPPING_COL_MAJOR;
+  const cusolverMpGridMapping_t gridLayout = CUSOLVERMP_GRID_MAPPING_ROW_MAJOR;
   int numRowDevices = 2;
   int numColDevices = 2;
   cusolverStat = cusolverMpCreateDeviceGrid(cusolverMpHandle, &grid, comm_, numRowDevices, numColDevices, gridLayout);
@@ -782,7 +761,6 @@ absl::Status NcclCommunicator::LaunchCollectivePermute(
 
 
   cusolverMpMatrixDescriptor_t desc = NULL;
-    // TODO: copy send_buffer to recv_buffer if they are not the same
   int n = 4;
   int nb = 2;
   int lld = 2;
@@ -819,8 +797,6 @@ absl::Status NcclCommunicator::LaunchCollectivePermute(
                                           &potrfWorkspaceInBytesOnHost);
   assert(cusolverStat == CUSOLVER_STATUS_SUCCESS);
 
-  std::cout << "workspace sizes 4: D:" << potrfWorkspaceInBytesOnDevice <<  "  H:" << potrfWorkspaceInBytesOnHost << std::endl << std::flush;
-
   void* d_potrfWork = NULL;
   void* h_potrfWork = NULL;
 
@@ -829,12 +805,6 @@ absl::Status NcclCommunicator::LaunchCollectivePermute(
 
   h_potrfWork = (void*)malloc(potrfWorkspaceInBytesOnHost);
   assert(h_potrfWork != NULL);
-
-  // double a;
-  // cudaStat = cudaMemcpyAsync(&a, recv_buffer.opaque(), sizeof(double), cudaMemcpyDeviceToHost, mystream);
-  // cudaStat = cudaStreamSynchronize(mystream);
-  // std::cout << localRank <<" A: " << a << std::endl<< std::flush;
-  std::cout << localRank << " START" << std::endl << std::flush;
 
   cusolverStat = cusolverMpPotrf(cusolverMpHandle,
                                 CUBLAS_FILL_MODE_LOWER,
@@ -850,21 +820,16 @@ absl::Status NcclCommunicator::LaunchCollectivePermute(
                                 potrfWorkspaceInBytesOnHost,
                                 d_potrfInfo);
   assert(cusolverStat == CUSOLVER_STATUS_SUCCESS);
-  std::cout << localRank << " END" << std::endl << std::flush;
 
   cudaStat = cudaStreamSynchronize(mystream);
   assert(cudaStat == cudaSuccess);
 
-  // cudaStat = cudaMemcpyAsync(&a, recv_buffer.opaque(), sizeof(double), cudaMemcpyDeviceToHost, mystream);
-  // cudaStat = cudaStreamSynchronize(mystream);
-  // std::cout << localRank <<" B: " << a << std::endl<< std::flush;
 
-
-  // cudaStat = cudaMemcpyAsync(&h_potrfInfo, d_potrfInfo, sizeof(int), cudaMemcpyDeviceToHost, mystream);
-  // assert(cudaStat == cudaSuccess);
-  // cudaStat = cudaStreamSynchronize(mystream);
-  // assert(cudaStat == cudaSuccess);
-  // assert(h_potrfInfo == 0);
+  cudaStat = cudaMemcpyAsync(&h_potrfInfo, d_potrfInfo, sizeof(int), cudaMemcpyDeviceToHost, mystream);
+  assert(cudaStat == cudaSuccess);
+  cudaStat = cudaStreamSynchronize(mystream);
+  assert(cudaStat == cudaSuccess);
+  assert(h_potrfInfo == 0);
 
   if (h_potrfWork)
   {
@@ -896,8 +861,6 @@ absl::Status NcclCommunicator::LaunchCollectivePermute(
 
   cusolverStat = cusolverMpDestroy(cusolverMpHandle);
   assert(cusolverStat == CUSOLVER_STATUS_SUCCESS);
-
-  std::cout << localRank << " DONE" << std::endl << std::flush;
 
   return absl::OkStatus();
 }
