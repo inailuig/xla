@@ -795,6 +795,9 @@ absl::Status CheckInplaceCollectivePermute(
 
 absl::Status CheckDuplicatedSourceOrTarget(
     HloCollectivePermuteInstruction* collective_permute) {
+
+  return absl::OkStatus();
+
   TF_ASSIGN_OR_RETURN(CollectiveOpGroupMode group_mode,
                       GetCollectiveOpGroupMode(collective_permute));
 

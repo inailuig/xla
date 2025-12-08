@@ -142,6 +142,9 @@ CollectivePermuteStartThunk::CollectivePermuteStartThunk(
 /*static*/ bool CollectivePermuteStartThunk::IsDegenerate(
     const HloCollectivePermuteInstruction* instr, int64_t replica_count,
     int64_t partition_count) {
+
+  return false;
+
   // The collective permute is degenerate if all source-target pairs are
   // identity, and all the IDs appear in the list.
   const std::vector<std::pair<int64_t, int64_t>>& source_target_pairs =
@@ -396,6 +399,7 @@ absl::Status RunCollectivePermute(
     if (target_id) target_ranks.push_back(RankId(*target_id));
 
     if (!is_nccl_group_needed) {
+      std::cout << "DEBUG: NO GROUP NEEDED" << std::endl;
       for (uint64_t idx = 0; idx < buffers.size(); ++idx) {
         const auto src_addr = src_addrs.at(idx);
         const auto dest_addr = dest_addrs.at(idx);

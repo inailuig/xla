@@ -720,11 +720,14 @@ absl::Status NcclCommunicator::LaunchCollectivePermute(
     absl::StrAppendFormat(out, "%d", rank.value());
   };
 
+  int device;
+  cudaGetDevice(&device);
+
   std::cout << absl::StreamFormat(
-      "[%d] Launch NCCL CUSOLVERMP TEST operation; send_buffer=%p; "
+      "[%d][%d] Launch NCCL CUSOLVERMP TEST operation; send_buffer=%p; "
       "recv_buffer=%p; dtype=%s; source_rank=%s; target_ranks=[%s]; count=%d; "
       "comm=%p; stream=%p",
-      stream->parent()->device_ordinal(), send_buffer.opaque(),
+      stream->parent()->device_ordinal(), device, send_buffer.opaque(),
       recv_buffer.opaque(), primitive_util::LowercasePrimitiveTypeName(dtype),
       source_rank ? absl::StrCat(source_rank->value()) : "<empty>",
       absl::StrJoin(target_ranks, ", ", rank_formatter), count, comm_, stream) << std::endl;
@@ -737,8 +740,7 @@ absl::Status NcclCommunicator::LaunchCollectivePermute(
 
   cusolverMpHandle_t cusolverMpHandle = NULL;
 
-  int device;
-  cudaGetDevice(&device);
+
 
   cusolverStat = cusolverMpCreate(&cusolverMpHandle, device, se::gpu::AsGpuStreamValue(stream));
   assert(cusolverStat == CUSOLVER_STATUS_SUCCESS);
@@ -754,16 +756,19 @@ absl::Status NcclCommunicator::LaunchCollectivePermute(
 
   cusolverMpGrid_t grid = NULL;
   const cusolverMpGridMapping_t gridLayout = CUSOLVERMP_GRID_MAPPING_ROW_MAJOR;
-  int numRowDevices = 2;
-  int numColDevices = 2;
+  int numRowDevices =  std::getenv("DEBUG_NROWDEV") ? std::atoi(std::getenv("DEBUG_NROWDEV")) : 2;
+  int numColDevices =  std::getenv("DEBUG_NCOLDEV") ? std::atoi(std::getenv("DEBUG_NCOLDEV")) : 2;
   cusolverStat = cusolverMpCreateDeviceGrid(cusolverMpHandle, &grid, comm_, numRowDevices, numColDevices, gridLayout);
   assert(cusolverStat == CUSOLVER_STATUS_SUCCESS);
 
-
   cusolverMpMatrixDescriptor_t desc = NULL;
-  int n = 4;
-  int nb = 2;
-  int lld = 2;
+  // int n = 4;
+  // int nb = 2;
+  // int lld = 2;
+  int n = std::getenv("DEBUG_N") ? std::atoi(std::getenv("DEBUG_N")) : 4;
+  int nb = std::getenv("DEBUG_NB") ? std::atoi(std::getenv("DEBUG_NB")) : 2;
+  int lld = std::getenv("DEBUG_LLD") ? std::atoi(std::getenv("DEBUG_LLD")) : 2;
+  std::cout << "n, nb, lld, rowdev, coldev: " << n << " " << nb << " " << " " << lld <<" " << numRowDevices << " " << numColDevices << std::endl << std::flush;
   cusolverStat = cusolverMpCreateMatrixDesc(&desc, grid, CUDA_R_64F, n, n, nb, nb, 0, 0, lld);
   assert(cusolverStat == CUSOLVER_STATUS_SUCCESS);
 
@@ -778,12 +783,24 @@ absl::Status NcclCommunicator::LaunchCollectivePermute(
   size_t potrfWorkspaceInBytesOnDevice = 0;
   size_t potrfWorkspaceInBytesOnHost = 0;
 
-  if (recv_buffer.opaque() != send_buffer.opaque()){
-    cudaMemcpyAsync(recv_buffer.opaque(), send_buffer.opaque(), count * sizeof(double), cudaMemcpyDeviceToDevice,mystream);
+
+
+
+  std::vector<double> hA(count);
+  cudaMemcpyAsync(hA.data(), send_buffer.opaque(), count * sizeof(double), cudaMemcpyDeviceToHost,mystream);
+  cudaStat = cudaStreamSynchronize(mystream);
+
+  std::cout << device << " A: [";
+  for (int i=0; i<count; ++i){
+    std::cout << hA[i] << ", ";
   }
+  std::cout << "]" << std::endl;
+
+  if (recv_buffer.opaque() != send_buffer.opaque()){
+  cudaMemcpyAsync(recv_buffer.opaque(), send_buffer.opaque(), count * sizeof(double), cudaMemcpyDeviceToDevice,mystream);
+}
   cudaStat = cudaStreamSynchronize(mystream);
   assert(cudaStat == cudaSuccess);
-
 
   cusolverStat = cusolverMpPotrf_bufferSize(cusolverMpHandle,
                                           CUBLAS_FILL_MODE_LOWER,
@@ -823,6 +840,17 @@ absl::Status NcclCommunicator::LaunchCollectivePermute(
 
   cudaStat = cudaStreamSynchronize(mystream);
   assert(cudaStat == cudaSuccess);
+
+  std::vector<double> hL(count);
+
+  cudaMemcpyAsync(hL.data(), recv_buffer.opaque(), count * sizeof(double), cudaMemcpyDeviceToHost,mystream);
+  cudaStat = cudaStreamSynchronize(mystream);
+
+  std::cout << device << " L: [";
+  for (int i=0; i<count; ++i){
+    std::cout << hL[i] << ", ";
+  }
+  std::cout << "]" << std::endl;
 
 
   cudaStat = cudaMemcpyAsync(&h_potrfInfo, d_potrfInfo, sizeof(int), cudaMemcpyDeviceToHost, mystream);

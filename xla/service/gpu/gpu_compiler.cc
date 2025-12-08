@@ -917,18 +917,18 @@ absl::Status RunCollectiveOptimizationPasses(
 
   DebugOptions::PipelineParallelismOptLevel pipeline_parallelism_opt_level =
       debug_options.xla_gpu_experimental_pipeline_parallelism_opt_level();
-  if (debug_options.xla_gpu_enable_pipelined_p2p()) {
-    collectives_pipeline.AddPass<CollectivePermuteCycleDecomposer>(
-        debug_options.xla_gpu_collective_permute_decomposer_threshold());
-  }
+  // if (debug_options.xla_gpu_enable_pipelined_p2p()) {
+  //   collectives_pipeline.AddPass<CollectivePermuteCycleDecomposer>(
+  //       debug_options.xla_gpu_collective_permute_decomposer_threshold());
+  // }
 
-  if (pipeline_parallelism_opt_level !=
-          DebugOptions::PIPELINE_PARALLELISM_OPT_LEVEL_DISABLE ||
-      debug_options.xla_gpu_enable_pipelined_p2p()) {
-    collectives_pipeline.AddPass<CollectivePermuteDecomposer>(
-        debug_options.xla_gpu_collective_permute_decomposer_threshold(),
-        pipeline_parallelism_opt_level);
-  }
+  // if (pipeline_parallelism_opt_level !=
+  //         DebugOptions::PIPELINE_PARALLELISM_OPT_LEVEL_DISABLE ||
+  //     debug_options.xla_gpu_enable_pipelined_p2p()) {
+  //   collectives_pipeline.AddPass<CollectivePermuteDecomposer>(
+  //       debug_options.xla_gpu_collective_permute_decomposer_threshold(),
+  //       pipeline_parallelism_opt_level);
+  // }
 
   // Run algebraic simplifier to reshape(broadcast) into a broadcast when
   // the reshape is just adding a unit dimension. This will help with the
@@ -1078,11 +1078,11 @@ void AddCollectiveCombinerPasses(
     SymbolicExprContext* symbolic_expr_context) {
   const DebugOptions& opts = module.config().debug_options();
 
-  if (EnableHeuristicCollectiveCombining(module.config(), device_description,
-                                         options.slice_size)) {
-    pipeline.AddPass<CollectiveCombinerAnnotator>(
-        device_description, alias_info, pointer_size, symbolic_expr_context);
-  }
+  // if (EnableHeuristicCollectiveCombining(module.config(), device_description,
+  //                                        options.slice_size)) {
+  //   pipeline.AddPass<CollectiveCombinerAnnotator>(
+  //       device_description, alias_info, pointer_size, symbolic_expr_context);
+  // }
 
   pipeline.AddPass<GpuAllGatherCombiner>(
       kDefaultAllGatherCombineThreshold,
@@ -1098,9 +1098,9 @@ void AddCollectiveCombinerPasses(
       opts.xla_gpu_reduce_scatter_combine_threshold_bytes(),
       kCombineThresholdCount,
       opts.xla_gpu_enable_reduce_scatter_combine_by_dim());
-  pipeline.AddPass<CollectivePermuteCombiner>(
-      opts.xla_gpu_collective_permute_combine_threshold_bytes(),
-      kCombineThresholdCount);
+  // pipeline.AddPass<CollectivePermuteCombiner>(
+  //     opts.xla_gpu_collective_permute_combine_threshold_bytes(),
+  //     kCombineThresholdCount);
 }
 
 absl::Status RunPostFusionPasses(
