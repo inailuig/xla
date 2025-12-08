@@ -755,7 +755,7 @@ absl::Status NcclCommunicator::LaunchCollectivePermute(
   assert(cusolverStat == CUSOLVER_STATUS_SUCCESS);
 
   cusolverMpGrid_t grid = NULL;
-  const cusolverMpGridMapping_t gridLayout = CUSOLVERMP_GRID_MAPPING_ROW_MAJOR;
+  const cusolverMpGridMapping_t gridLayout = CUSOLVERMP_GRID_MAPPING_COL_MAJOR;
   int numRowDevices =  std::getenv("DEBUG_NROWDEV") ? std::atoi(std::getenv("DEBUG_NROWDEV")) : 2;
   int numColDevices =  std::getenv("DEBUG_NCOLDEV") ? std::atoi(std::getenv("DEBUG_NCOLDEV")) : 2;
   cusolverStat = cusolverMpCreateDeviceGrid(cusolverMpHandle, &grid, comm_, numRowDevices, numColDevices, gridLayout);
@@ -767,7 +767,10 @@ absl::Status NcclCommunicator::LaunchCollectivePermute(
   // int lld = 2;
   int n = std::getenv("DEBUG_N") ? std::atoi(std::getenv("DEBUG_N")) : 4;
   int nb = std::getenv("DEBUG_NB") ? std::atoi(std::getenv("DEBUG_NB")) : 2;
-  int lld = std::getenv("DEBUG_LLD") ? std::atoi(std::getenv("DEBUG_LLD")) : 2;
+
+  int lld  = cusolverMpNUMROC(n, nb, device, 0, numRowDevices);
+  // int lld = std::getenv("DEBUG_LLD") ? std::atoi(std::getenv("DEBUG_LLD")) : 2;
+
   std::cout << "n, nb, lld, rowdev, coldev: " << n << " " << nb << " " << " " << lld <<" " << numRowDevices << " " << numColDevices << std::endl << std::flush;
   cusolverStat = cusolverMpCreateMatrixDesc(&desc, grid, CUDA_R_64F, n, n, nb, nb, 0, 0, lld);
   assert(cusolverStat == CUSOLVER_STATUS_SUCCESS);
